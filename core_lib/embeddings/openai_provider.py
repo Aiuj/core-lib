@@ -143,7 +143,11 @@ class OpenAIEmbeddingClient(BaseEmbeddingClient):
             except Exception:
                 pass
             
-            logger.error(f"Error generating embeddings with OpenAI: {e}")
+            # A busy/rate-limited model is retried by the caller (FallbackEmbeddingClient
+            # logs ERROR itself if every attempt fails), so it is not an error yet.
+            retryable = getattr(e, "status_code", None) in (429, 503)
+            log = logger.warning if retryable else logger.error
+            log(f"Error generating embeddings with OpenAI: {e}")
             raise EmbeddingGenerationError(f"OpenAI embedding generation failed: {e}")
 
     def _supports_dimensions(self) -> bool:
