@@ -117,6 +117,7 @@ class WorkerHeartbeat:
             "last_seen": _utc_now_iso(),
             "last_poll_age_s": None if poll_age is None else round(poll_age, 1),
             "current_job_id": state.get("current_job_id"),
+            "job_types": state.get("job_types"),
         }
         self._job_queue.publish_worker_heartbeat(self.worker_id, payload, self._ttl)
 

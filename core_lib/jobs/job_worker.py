@@ -278,6 +278,7 @@ class JobWorker:
             "running": self._running,
             "last_poll_age": None if self._last_poll_at is None else now - self._last_poll_at,
             "current_job_id": self._current_job_id,
+            "job_types": sorted(self._handlers),
             "job_running_for": None
             if self._job_started_at is None
             else now - self._job_started_at,

@@ -336,6 +336,7 @@ def test_worker_publishes_liveness_heartbeat_while_running():
 
     worker.start(max_jobs=1)
 
+    assert any(isinstance(item, dict) and 'slow-success-test' in (item.get('job_types') or []) for item in published)
     assert published[-1] == "removed"
 
 
