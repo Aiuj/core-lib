@@ -386,10 +386,15 @@ class OpenAIProvider(BaseProvider):
             }
             return
 
-        if self.config.is_ovh:
-            # OVH AI Endpoints accept neither extra_body nor a reasoning_effort
-            # field; the only lever is a "/no_think" soft-disable prefix.
+        if self.config.is_ovh and "olala" not in (self.config.model or "").lower():
+            # OVH AI Endpoints (Qwen3.5 thinking models) accept neither
+            # extra_body nor a reasoning_effort field; the only lever is a
+            # "/no_think" soft-disable prefix.
             # Thinking-on is the model's own default and can't be tuned finer.
+            # Exception: OVH's Olala models accept the standard top-level
+            # `reasoning_effort` (none/low/medium/high; verified against the
+            # endpoint) and ignore "/no_think", so they fall through to the
+            # default branch below. extra_body is still rejected (HTTP 400).
             if self.config._thinking_explicitly_disabled():
                 msgs = create_kwargs["messages"]
                 if msgs and msgs[0].get("role") == "system":
