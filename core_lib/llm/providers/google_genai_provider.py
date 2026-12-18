@@ -704,6 +704,12 @@ class GoogleGenAIProvider(BaseProvider):
                         elif enabled is True:
                             thinking_kwargs["include_thoughts"] = True
 
+                        # Gemini 2.5 Flash-Lite thinks only with a budget; include_thoughts
+                        # alone is rejected (400). -1 is the dynamic budget on 2.5 models.
+                        if ("thinking_budget" not in thinking_kwargs and "gemini-2.5" in model_lc
+                                and (enabled is True or thinking_kwargs.get("include_thoughts"))):
+                            thinking_kwargs["thinking_budget"] = -1
+
                         cfg["thinking_config"] = types.ThinkingConfig(**thinking_kwargs)
                         if thinking_meta is not None:
                             thinking_meta["enabled"] = True

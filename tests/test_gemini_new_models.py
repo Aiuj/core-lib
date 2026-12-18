@@ -83,3 +83,16 @@ def test_gemini_38_rejects_unsupported_minimal_level():
         provider._build_config(structured_output=None, tools=None, system_message=None,
                                use_search_grounding=False, thinking_enabled_override=None,
                                cached_content=None)
+
+
+@pytest.mark.parametrize("model", ["gemini-2.5-flash-lite", "gemini-2.5-flash"])
+def test_gemini_25_enabled_thinking_without_budget_sends_dynamic_budget(model):
+    # include_thoughts without a budget is rejected by Vertex when thinking is off by default.
+    config = GeminiConfig(api_key="test", model=model, thinking_enabled=False)
+    with patch("google.genai.Client"), patch("openinference.instrumentation.google_genai.GoogleGenAIInstrumentor"):
+        provider = GoogleGenAIProvider(config)
+    cfg = provider._build_config(structured_output=None, thinking_enabled_override=True)["config"]
+    assert cfg.thinking_config.thinking_budget == -1
+    assert cfg.thinking_config.include_thoughts is True
+    off = provider._build_config(structured_output=None, thinking_enabled_override=False)["config"]
+    assert off.thinking_config.thinking_budget == 0
