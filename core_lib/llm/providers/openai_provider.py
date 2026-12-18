@@ -601,6 +601,15 @@ class OpenAIProvider(BaseProvider):
                     if thinking_enabled else "none"
                 )
 
+            # Mistral 5 always reasons, including through OpenRouter. A caller
+            # asking for no thinking gets the lowest supported effort.
+            model_id = (self.config.model or "").lower().split("/")[-1]
+            if self.config.is_openrouter and model_id in {
+                "mistral-5-nano", "mistral-5-flash", "mistral-5-0-nano", "mistral-5-0-flash"
+            }:
+                level = str((self.config.thinking_config or {}).get("level") or "low").lower()
+                create_kwargs["reasoning_effort"] = level if use_thinking and level in {"low", "high", "max"} else "low"
+
             # Call API — with optional Wake-on-LAN support for local endpoints
             base_url_for_wol = self.config.base_url or self.config.azure_endpoint or ""
             default_timeout = float(self.config.timeout)
@@ -674,7 +683,8 @@ class OpenAIProvider(BaseProvider):
             # Extract message
             choice = completion.choices[0] if getattr(completion, "choices", []) else None
             message = getattr(choice, "message", {}) if choice else {}
-            content_text = getattr(message, "content", None) or (message.get("content") if isinstance(message, dict) else None) or ""
+            raw_content = getattr(message, "content", None) or (message.get("content") if isinstance(message, dict) else None) or ""
+            content_text = raw_content
             reasoning_text = (
                 getattr(message, "reasoning", None)
                 or getattr(message, "reasoning_content", None)
@@ -682,6 +692,23 @@ class OpenAIProvider(BaseProvider):
                 or (message.get("reasoning_content") if isinstance(message, dict) else None)
                 or ""
             )
+
+            # Mistral's native API returns typed text and thinking blocks.
+            # Never mix thinking into the answer or use it as an answer fallback.
+            if self.config.provider == "mistral" and isinstance(raw_content, list):
+                def field(block, name, default=None):
+                    return block.get(name, default) if isinstance(block, dict) else getattr(block, name, default)
+                answer_parts, thought_parts = [], []
+                for block in raw_content:
+                    kind = field(block, "type")
+                    if kind == "text":
+                        answer_parts.append(field(block, "text", "") or "")
+                    elif kind == "thinking":
+                        for item in field(block, "thinking", []) or []:
+                            if field(item, "type") == "text":
+                                thought_parts.append(field(item, "text", "") or "")
+                content_text = "".join(answer_parts)
+                reasoning_text = "".join(thought_parts) or reasoning_text
 
             # Strip <think>...</think> blocks that some models (e.g. Qwen3 on
             # vLLM with thinking mode ON) embed in content.  This is the
@@ -723,7 +750,7 @@ class OpenAIProvider(BaseProvider):
             # If thinking is disabled but provider still placed the final answer
             # in `reasoning`, use it as a fallback content channel so callers
             # do not receive an empty assistant response.
-            if not content_text and not tool_calls and reasoning_text and not bool(use_thinking):
+            if not content_text and not tool_calls and reasoning_text and not bool(use_thinking) and not isinstance(raw_content, list):
                 content_text = reasoning_text.strip()
             usage = getattr(completion, "usage", {}) or {}
             # Every provider returns usage as a plain dict; the SDK's

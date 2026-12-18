@@ -12,6 +12,13 @@ Last updated: October 30, 2026
 # LLM Pricing per 1K tokens (USD)
 # Format: {"model-name": {"input": price_per_1k, "output": price_per_1k}}
 LLM_PRICING = {
+    # Mistral official global standard rates; regional routing and cached input
+    # are not modeled by this static estimate.
+    # Source: https://docs.mistral.ai/inference/pricing?currency=usd
+    "mistralai/mistral-5-nano": {"input": 0.000105, "output": 0.00030},
+    "mistralai/mistral-5-flash": {"input": 0.00021, "output": 0.00060},
+    "mistral-5-nano": {"input": 0.000105, "output": 0.00030},
+    "mistral-5-flash": {"input": 0.00021, "output": 0.00060},
     # GLM-5.3 Flash configured OpenRouter estimate, USD per 1K tokens.
     "z-ai/glm-5.3-flash": {"input": 0.00015, "output": 0.0005},
     "glm-5.3-flash": {"input": 0.00015, "output": 0.0005},

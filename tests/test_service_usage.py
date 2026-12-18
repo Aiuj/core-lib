@@ -41,6 +41,16 @@ def test_azure_eu_luna_short_context_cost():
     assert calculate_llm_cost("openrouter", "openai/gpt-6-luna", 1_000_000, 1_000_000) == pytest.approx(0.60)
 
 
+@pytest.mark.parametrize("model, expected", [
+    ("mistralai/mistral-5-nano", 0.405),
+    ("mistralai/mistral-5-flash", 0.81),
+    ("mistral-5-nano", 0.405),
+    ("mistral-5-flash", 0.81),
+])
+def test_openrouter_mistral_5_cost(model, expected):
+    assert calculate_llm_cost("openrouter", model, 1_000_000, 1_000_000) == pytest.approx(expected)
+
+
 def test_calculate_embedding_cost_known_model():
     """Test cost calculation for known embedding models."""
     # text-embedding-3-small: $0.00002 per 1K tokens

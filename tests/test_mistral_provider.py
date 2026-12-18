@@ -103,6 +103,22 @@ class TestMistralProviderThinkingMode:
         p = self._make_provider()
         assert p._provider_tracing_name == "mistral"
 
+    @pytest.mark.parametrize("model", ["mistral-5-nano", "mistral-5-flash"])
+    @pytest.mark.parametrize("enabled, level, expected", [
+        (True, "low", "low"), (True, "high", "high"),
+        (True, "max", "max"), (False, "high", "low"),
+        (False, "off", "low"),
+    ])
+    def test_mistral_5_reasoning(self, model, enabled, level, expected):
+        from core_lib.llm.provider_registry import ProviderConfig
+        config = ProviderConfig.from_dict({"provider": "mistral", "model": model,
+                                           "api_key": "sk-test", "thinking": level}).to_llm_config()
+        p = self._make_provider(model)
+        p.config = config
+        kwargs = {}
+        p._apply_thinking_mode(kwargs, enabled)
+        assert kwargs["reasoning_effort"] == expected
+
     def test_is_magistral_model_true(self):
         p = self._make_provider(model="magistral-medium-latest")
         assert p._is_magistral_model() is True
@@ -182,6 +198,25 @@ class TestMistralProviderChat:
         assert result["content"] == "Hello from Mistral"
         assert result["structured"] is False
         assert result["tool_calls"] == []
+
+    @pytest.mark.parametrize("model", ["mistral-5-nano", "mistral-5-flash"])
+    def test_mistral_5_chat_sends_low_even_when_thinking_disabled(self, model):
+        provider = self._make_provider(model=model)
+        provider.config.thinking_config = {"level": "low"}
+        result = provider.chat(messages=[{"role": "user", "content": "Hi"}], thinking_enabled=False)
+        assert result["content"] == "Hello from Mistral"
+        assert provider._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "low"
+        assert "temperature" not in provider._client.chat.completions.create.call_args.kwargs
+
+    def test_mistral_content_blocks_keep_reasoning_separate(self):
+        provider = self._make_provider(model="mistral-5-nano")
+        provider._client.chat.completions.create.return_value = _fake_completion([
+            {"type": "thinking", "thinking": [{"type": "text", "text": "private reasoning"}]},
+            {"type": "text", "text": "final answer"},
+        ])
+        result = provider.chat(messages=[{"role": "user", "content": "Hi"}], thinking_enabled=False)
+        assert result["content"] == "final answer"
+        assert result["thinking"] == "private reasoning"
 
     def test_tracing_uses_mistral_provider_name(self):
         """Verify add_trace_metadata receives gen_ai.system='mistral'."""

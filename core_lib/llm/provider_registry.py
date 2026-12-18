@@ -716,6 +716,7 @@ class ProviderConfig:
                 temperature=self.temperature,
                 max_tokens=self.max_tokens,
                 thinking_enabled=self.thinking_enabled,
+                thinking_config=self.thinking_config,
                 timeout=timeout,
                 payload_capture=self.payload_capture,
             )

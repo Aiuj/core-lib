@@ -6,9 +6,8 @@ and only overrides thinking mode, which uses ``reasoning_effort`` instead of
 ``enable_thinking``.
 
 Thinking / reasoning:
-    Only ``magistral-*`` models support reasoning.  Pass ``thinking_enabled=True``
-    (or call ``chat(thinking_enabled=True)``) to activate it.  Non-magistral
-    models silently ignore the flag.
+    Mistral 5 Nano and Flash support low, high and max reasoning. They do not
+    offer a documented off mode, so disabled thinking uses low effort.
 
 Supported env vars:
     MISTRAL_API_KEY      API key (required)
@@ -43,6 +42,7 @@ class MistralConfig(OpenAIConfig):
         thinking_enabled: bool = False,
         timeout: int = 60,
         payload_capture: Optional[bool] = None,
+        thinking_config: Optional[Dict[str, Any]] = None,
     ):
         super().__init__(
             api_key=api_key,
@@ -50,6 +50,7 @@ class MistralConfig(OpenAIConfig):
             temperature=temperature,
             max_tokens=max_tokens,
             thinking_enabled=thinking_enabled,
+            thinking_config=thinking_config,
             base_url=MISTRAL_BASE_URL,
             timeout=timeout,
             payload_capture=payload_capture,
@@ -86,8 +87,7 @@ class MistralProvider(OpenAIProvider):
     calling, structured output, tracing) and only overrides:
 
     * ``_provider_tracing_name`` — reports ``"mistral"`` in traces/logs
-    * ``_apply_thinking_mode`` — injects ``reasoning_effort`` for magistral-*
-      models instead of the OpenAI/Alibaba ``enable_thinking`` mechanism
+    * ``_apply_thinking_mode`` — applies model-specific reasoning effort
     """
 
     def __init__(self, config: MistralConfig) -> None:
@@ -103,11 +103,18 @@ class MistralProvider(OpenAIProvider):
         return "magistral" in (self.config.model or "").lower()
 
     def _apply_thinking_mode(self, create_kwargs: Dict[str, Any], use_thinking: bool) -> None:
-        """Apply Mistral reasoning_effort for magistral-* models.
-
-        Non-magistral models do not support ``reasoning_effort``; the flag is
-        silently ignored for them.
-        """
-        if self._is_magistral_model():
+        """Apply reasoning effort for known Mistral reasoning models."""
+        model = (self.config.model or "").lower()
+        if model in {"mistral-5-nano", "mistral-5-flash", "mistral-5-0-nano", "mistral-5-0-flash"}:
+            # Mistral 5 controls sampling through reasoning_effort and rejects
+            # temperatures other than 1.0; use the model's default.
+            create_kwargs.pop("temperature", None)
+            level = str((self.config.thinking_config or {}).get("level") or "low").lower()
+            if level in {"off", "none", "disabled", "disable", "0"}:
+                level = "low"
+            if level not in {"low", "high", "max"}:
+                raise ValueError(f"Unsupported Mistral 5 reasoning level: {level}")
+            create_kwargs["reasoning_effort"] = level if use_thinking else "low"
+        elif self._is_magistral_model():
             create_kwargs["extra_body"] = {"reasoning_effort": "high" if use_thinking else "none"}
-        # For all other Mistral models, thinking is unsupported — no-op.
+        # Leave other models' existing behavior unchanged.

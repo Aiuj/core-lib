@@ -68,6 +68,22 @@ def test_thinking_level_is_forwarded():
     assert create_kwargs["reasoning_effort"] == "low"
 
 
+@pytest.mark.parametrize("model", ["mistral-5-nano", "mistralai/mistral-5-flash"])
+def test_openrouter_mistral_5_cannot_disable_reasoning(monkeypatch, model):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    sdk = Mock()
+    sdk.chat.completions.create.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="OK", tool_calls=None), finish_reason="stop")],
+        usage={"prompt_tokens": 1, "completion_tokens": 1},
+    )
+    monkeypatch.setattr("core_lib.llm.providers.openai_provider.OpenAI", lambda **kwargs: sdk)
+    config = ProviderConfig.from_dict({"provider": "openrouter", "model": model, "api_key": "test", "thinking": "low"})
+    result = config.to_client().chat("Hi", thinking_enabled=False)
+    assert not result.get("error")
+    assert sdk.chat.completions.create.call_args.kwargs["reasoning_effort"] == "low"
+
+
 def test_health_probe_preserves_configured_openrouter_reasoning(monkeypatch):
     import sys
     import types
