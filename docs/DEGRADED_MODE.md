@@ -7,7 +7,7 @@ own when the dependency comes back. `core_lib.api_utils` provides the pieces.
 
 | Piece | Role |
 |---|---|
-| `DependencyMonitor` | Probes dependencies in a background thread, every `retry_interval` (5s) while down and every `interval` (30s) while up. Logs each outage and recovery. |
+| `DependencyMonitor` | Probes dependencies in a background thread, every `retry_interval` while down and every `interval` while up (both 60s by default; override with `DEPENDENCY_RETRY_INTERVAL` / `DEPENDENCY_CHECK_INTERVAL`, in seconds). Logs each outage and recovery. |
 | `install_degraded_mode(app, monitor, ...)` | ASGI gate that answers `503` + `Retry-After` for routes whose dependencies are down, plus a handler for `ServiceUnavailableError`. |
 | `add_dependency_health_routes(app, monitor)` | `/health` (always 200, reports each dependency) and `/health/ready` (503 while a critical dependency is down). |
 | `JobWorker(ready_check=monitor.is_ready)` | The worker takes no new jobs while not ready, so jobs stay queued instead of failing. |

@@ -328,3 +328,19 @@ def test_worker_does_not_poll_while_not_ready():
 def test_worker_treats_failing_ready_check_as_not_ready():
     worker = JobWorker(job_queue=_PollQueue(), ready_check=lambda: 1 / 0)
     assert worker._dependencies_ready() is False
+
+
+def test_intervals_default_to_one_minute_and_follow_env(monkeypatch):
+    monkeypatch.delenv("DEPENDENCY_CHECK_INTERVAL", raising=False)
+    monkeypatch.delenv("DEPENDENCY_RETRY_INTERVAL", raising=False)
+    monitor = DependencyMonitor("svc")
+    assert monitor.interval == 60
+    assert monitor.retry_interval == 60
+
+    monkeypatch.setenv("DEPENDENCY_CHECK_INTERVAL", "120")
+    monkeypatch.setenv("DEPENDENCY_RETRY_INTERVAL", "not-a-number")
+    monitor = DependencyMonitor("svc")
+    assert monitor.interval == 120
+    assert monitor.retry_interval == 60
+
+    assert DependencyMonitor("svc", interval=5, retry_interval=2).retry_interval == 2

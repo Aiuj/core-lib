@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import errno
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -146,6 +147,23 @@ def _interpret(result: Any) -> tuple[bool, str | None, dict[str, Any]]:
     return bool(result), None, {}
 
 
+DEFAULT_CHECK_INTERVAL = 60.0
+DEFAULT_RETRY_INTERVAL = 60.0
+
+
+def _env_seconds(name: str, default: float) -> float:
+    """Read a positive number of seconds from the environment."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("Ignoring %s=%r: not a number; using %ss", name, raw, default)
+        return default
+    return value if value > 0 else default
+
+
 class DependencyMonitor:
     """Track the availability of the services an application depends on."""
 
@@ -153,19 +171,25 @@ class DependencyMonitor:
         self,
         service_name: str = "service",
         *,
-        interval: float = 30.0,
-        retry_interval: float = 5.0,
+        interval: float | None = None,
+        retry_interval: float | None = None,
         check_timeout: float = 10.0,
     ):
         """
         Args:
             service_name: Name reported in health payloads and log lines.
             interval: Seconds between probes of an available dependency.
+                Defaults to ``DEPENDENCY_CHECK_INTERVAL``, else 60.
             retry_interval: Seconds between probes of an unavailable one.
+                Defaults to ``DEPENDENCY_RETRY_INTERVAL``, else 60.
             check_timeout: Default seconds a probe may take before it counts
                 as failed.
         """
         self.service_name = service_name
+        if interval is None:
+            interval = _env_seconds("DEPENDENCY_CHECK_INTERVAL", DEFAULT_CHECK_INTERVAL)
+        if retry_interval is None:
+            retry_interval = _env_seconds("DEPENDENCY_RETRY_INTERVAL", DEFAULT_RETRY_INTERVAL)
         self.interval = max(0.1, float(interval))
         self.retry_interval = max(0.1, float(retry_interval))
         self.check_timeout = max(0.1, float(check_timeout))
