@@ -415,5 +415,6 @@ spec:
 ## See Also
 
 - [Uvicorn Runner](./UVICORN_RUNNER_QUICK_REFERENCE.md) - Server startup utilities
+- [Degraded Mode](./DEGRADED_MODE.md) - Start and serve while dependencies are down
 - [OTLP Logging](./OTLP_LOGGING_INTEGRATION.md) - Logging and observability
 - [Centralized Logging](./centralized-logging.md) - Logging configuration

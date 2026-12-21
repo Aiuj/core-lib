@@ -125,6 +125,18 @@ from .uvicorn_runner import (
     run_uvicorn_from_settings,
 )
 
+# Degraded mode: dependency monitoring, 503 gating, liveness/readiness routes
+from .dependency_monitor import (
+    DependencyMonitor,
+    DependencyState,
+    DegradedModeMiddleware,
+    ServiceUnavailableError,
+    add_dependency_health_routes,
+    default_unavailable_response,
+    install_degraded_mode,
+    is_connectivity_error,
+)
+
 # Shared provider diagnostics for health endpoints
 from .providers_health import (
     check_downstream_service_health,
@@ -169,6 +181,16 @@ __all__ = [
     "set_current_company_id",
     "inject_company_context",
     
+    # Degraded mode
+    "DependencyMonitor",
+    "DependencyState",
+    "DegradedModeMiddleware",
+    "ServiceUnavailableError",
+    "add_dependency_health_routes",
+    "default_unavailable_response",
+    "install_degraded_mode",
+    "is_connectivity_error",
+
     # Uvicorn runner
     "run_uvicorn_server",
     "run_uvicorn_from_settings",

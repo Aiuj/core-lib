@@ -85,6 +85,7 @@ class JobWorker:
         liveness_interval: Optional[float] = None,
         stall_timeout: Optional[float] = None,
         stale_job_timeout: Optional[float] = None,
+        ready_check: Optional[Callable[[], bool]] = None,
     ):
         """Initialize job worker.
         
@@ -116,6 +117,12 @@ class JobWorker:
                 or 600 (longer than a typical Redis outage, during which
                 heartbeats cannot be written).  0 disables it; also disabled
                 when ``heartbeat_interval`` is 0, since jobs then never refresh.
+            ready_check: Called before each poll.  While it returns False (or
+                raises), the worker takes no new job, so jobs stay queued
+                instead of failing on a dependency outage (database, search
+                engine, downstream API).  Typically
+                ``DependencyMonitor.is_ready``.  The worker keeps its
+                heartbeats and is not considered stalled while paused.
         """
         self.job_queue = job_queue or get_job_queue()
         self.poll_interval = poll_interval
@@ -141,6 +148,8 @@ class JobWorker:
             # Several missed per-job heartbeats before a job counts as lost.
             self.stale_job_timeout = max(self.stale_job_timeout, 5 * self.heartbeat_interval)
         self._last_stale_check: Optional[float] = None
+        self.ready_check = ready_check
+        self._paused_since: Optional[float] = None
 
         self._handlers: Dict[str, JobHandler] = {}
         self._running = False
@@ -266,6 +275,28 @@ class JobWorker:
                 counts.get("failed", 0),
             )
 
+    def _dependencies_ready(self) -> bool:
+        """Evaluate ``ready_check``; log when the worker pauses and resumes."""
+        if self.ready_check is None:
+            return True
+        try:
+            ready = bool(self.ready_check())
+            reason = "a required dependency is unavailable"
+        except Exception as exc:  # noqa: BLE001 - a failing check means "not ready"
+            ready, reason = False, f"readiness check failed: {exc}"
+        if ready:
+            if self._paused_since is not None:
+                logger.info(
+                    "[JobWorker] Dependencies available again after %.0fs; resuming",
+                    time.monotonic() - self._paused_since,
+                )
+                self._paused_since = None
+            return True
+        if self._paused_since is None:
+            self._paused_since = time.monotonic()
+            logger.warning("[JobWorker] Paused, not taking new jobs: %s", reason)
+        return False
+
     def liveness(self) -> Dict[str, Any]:
         """Snapshot of the poll loop's progress, for external watchdogs.
 
@@ -282,6 +313,7 @@ class JobWorker:
             "job_running_for": None
             if self._job_started_at is None
             else now - self._job_started_at,
+            "paused_for": None if self._paused_since is None else now - self._paused_since,
         }
     
     def _process_job(self, job: Job) -> bool:
@@ -516,6 +548,12 @@ class JobWorker:
                 if max_jobs and jobs_processed >= max_jobs:
                     logger.info(f"[JobWorker] Reached max jobs limit ({max_jobs})")
                     break
+
+                if not self._dependencies_ready():
+                    # The loop is alive, only paused: keep the stall watchdog quiet.
+                    self._last_poll_at = time.monotonic()
+                    self._sleep(max(self.poll_interval, 5.0))
+                    continue
 
                 try:
                     self._recover_stale_jobs()
