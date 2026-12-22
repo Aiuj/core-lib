@@ -255,6 +255,7 @@ worker = JobWorker(
     max_backoff=30.0,        # Backoff cap while Redis is unreachable
     liveness_interval=None,  # Worker heartbeat period (env / 15s; 0 = off)
     stall_timeout=None,      # Exit if idle loop can't poll this long (env / 600s)
+    concurrency=None,        # Jobs in flight at once (env JOB_WORKER_CONCURRENCY / 1)
 )
 
 # Register handlers
@@ -271,6 +272,15 @@ worker.stop()
 if worker.is_running():
     print("Worker is active")
 ```
+
+### Concurrency
+
+With `concurrency=1` (the default) jobs run one after the other on the thread that called `start()`. Above 1, each job runs on a pool thread and the loop polls only while a slot is free, so the remaining jobs stay queued for other workers. Use it for I/O-bound jobs (web calls, LLMs); for CPU-bound work run more processes instead.
+
+- Handlers must be thread-safe. A handler that calls `asyncio.run` gets its own event loop on each thread, and the logging context is per thread.
+- `liveness()` reports `current_job_ids` (all jobs in flight) and `concurrency`; `current_job_id` is the oldest job in flight. The heartbeat publishes both, and stale-job recovery leaves every listed job alone.
+- On stop, the loop takes no new job and waits for the jobs in flight to finish.
+- An unexpected error raised on a job thread is re-raised from `start()`, as in serial mode.
 
 ### Resilience to Redis/Valkey outages
 

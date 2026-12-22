@@ -4,7 +4,8 @@ import os
 import time
 import signal
 import threading
-from typing import Callable, Dict, Any, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Dict, Any, List, Optional
 from abc import ABC, abstractmethod
 
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -86,6 +87,7 @@ class JobWorker:
         stall_timeout: Optional[float] = None,
         stale_job_timeout: Optional[float] = None,
         ready_check: Optional[Callable[[], bool]] = None,
+        concurrency: Optional[int] = None,
     ):
         """Initialize job worker.
         
@@ -123,6 +125,13 @@ class JobWorker:
                 engine, downstream API).  Typically
                 ``DependencyMonitor.is_ready``.  The worker keeps its
                 heartbeats and is not considered stalled while paused.
+            concurrency: Jobs processed at the same time, each on its own
+                thread.  Defaults to ``JOB_WORKER_CONCURRENCY`` or 1.  With 1,
+                jobs run one after the other on the calling thread, exactly as
+                before.  Above 1, handlers must be thread-safe: a handler that
+                calls ``asyncio.run`` gets its own event loop per thread.  Suits
+                I/O-bound jobs (web calls, LLMs); for CPU-bound work run more
+                worker processes instead.
         """
         self.job_queue = job_queue or get_job_queue()
         self.poll_interval = poll_interval
@@ -150,6 +159,9 @@ class JobWorker:
         self._last_stale_check: Optional[float] = None
         self.ready_check = ready_check
         self._paused_since: Optional[float] = None
+        if concurrency is None:
+            concurrency = int(os.getenv("JOB_WORKER_CONCURRENCY", "1") or 1)
+        self.concurrency = max(1, int(concurrency))
 
         self._handlers: Dict[str, JobHandler] = {}
         self._running = False
@@ -158,8 +170,13 @@ class JobWorker:
 
         # Liveness state, read by external watchdogs via liveness().
         self._last_poll_at: Optional[float] = None
-        self._current_job_id: Optional[str] = None
-        self._job_started_at: Optional[float] = None
+        # job_id -> monotonic start time of every job in flight.
+        self._active_jobs: Dict[str, float] = {}
+        self._active_lock = threading.Lock()
+        # Set when a job slot frees up, so a full pool wakes to poll again.
+        self._slot_free = threading.Event()
+        # An unexpected error raised on a job thread, re-raised by the loop.
+        self._job_error: Optional[BaseException] = None
         
         # Register signal handlers
         signal.signal(signal.SIGINT, self._signal_handler)
@@ -301,20 +318,67 @@ class JobWorker:
         """Snapshot of the poll loop's progress, for external watchdogs.
 
         ``last_poll_age`` is the number of seconds since the queue was last polled
-        successfully (``None`` before the first poll).  While a job runs the loop
-        does not poll, so watchdogs should also look at ``current_job_id``.
+        successfully (``None`` before the first poll).  While every job slot is
+        busy the loop does not poll, so watchdogs should also look at
+        ``current_job_id`` (the oldest job in flight) or ``current_job_ids``
+        (all of them).
         """
         now = time.monotonic()
+        with self._active_lock:
+            active = sorted(self._active_jobs.items(), key=lambda item: item[1])
+        oldest = active[0] if active else None
         return {
             "running": self._running,
             "last_poll_age": None if self._last_poll_at is None else now - self._last_poll_at,
-            "current_job_id": self._current_job_id,
+            "current_job_id": oldest[0] if oldest else None,
+            "current_job_ids": [job_id for job_id, _ in active],
+            "concurrency": self.concurrency,
             "job_types": sorted(self._handlers),
-            "job_running_for": None
-            if self._job_started_at is None
-            else now - self._job_started_at,
+            "job_running_for": None if oldest is None else now - oldest[1],
             "paused_for": None if self._paused_since is None else now - self._paused_since,
         }
+
+    def _active_count(self) -> int:
+        with self._active_lock:
+            return len(self._active_jobs)
+
+    def _run_tracked(self, job: Job) -> None:
+        """Process a job, keeping it listed as in flight while it runs."""
+        try:
+            self._process_job(job)
+        finally:
+            with self._active_lock:
+                self._active_jobs.pop(job.job_id, None)
+            self._slot_free.set()
+
+    def _run_on_thread(self, job: Job) -> None:
+        """Job-thread entry point: errors cannot propagate, so hand them to the loop."""
+        try:
+            self._run_tracked(job)
+        except TRANSIENT_QUEUE_ERRORS as e:
+            # The queue went away while recording the outcome; the poll loop
+            # backs off on its own and stale-job recovery reclaims the job.
+            logger.warning("[JobWorker] Job queue unreachable while finishing job %s: %s", job.job_id, e)
+        except BaseException as e:  # noqa: BLE001 - re-raised by the poll loop
+            logger.error("[JobWorker] Unexpected error on job thread: %s", e, exc_info=True)
+            self._job_error = e
+            self._wake.set()
+            self._slot_free.set()
+
+    def _raise_job_error(self) -> None:
+        if self._job_error is not None:
+            error, self._job_error = self._job_error, None
+            raise error
+
+    def _wait_for_slot(self) -> None:
+        """Block while every job slot is busy (returns early on stop)."""
+        while (
+            self._active_count() >= self.concurrency
+            and not self._stop_requested
+            and self._job_error is None
+        ):
+            self._slot_free.wait(1.0)
+            self._slot_free.clear()
     
     def _process_job(self, job: Job) -> bool:
         """Process a single job.
@@ -519,12 +583,16 @@ class JobWorker:
         self._wake.clear()
         jobs_processed = 0
 
-        logger.info("[JobWorker] Worker started")
+        logger.info("[JobWorker] Worker started (concurrency=%d)", self.concurrency)
         logger.info(f"[JobWorker] Registered handlers: {list(self._handlers.keys())}")
 
         consecutive_errors = 0
         outage_started: Optional[float] = None
         liveness_monitor: Optional[WorkerHeartbeat] = None
+        self._job_error = None
+        pool: Optional[ThreadPoolExecutor] = None
+        if self.concurrency > 1:
+            pool = ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="job")
         if self.liveness_interval > 0:
             liveness_monitor = WorkerHeartbeat(
                 self.job_queue,
@@ -544,10 +612,19 @@ class JobWorker:
                 logger.warning("[JobWorker] Could not recover pending jobs: %s", e)
 
             while self._running and not self._stop_requested:
+                self._raise_job_error()
                 # Check if max jobs reached
                 if max_jobs and jobs_processed >= max_jobs:
                     logger.info(f"[JobWorker] Reached max jobs limit ({max_jobs})")
                     break
+
+                if pool is not None:
+                    # Take a job only when a slot is free; the others stay queued
+                    # for this worker's next free slot or for another worker.
+                    self._wait_for_slot()
+                    if self._stop_requested:
+                        break
+                    self._raise_job_error()
 
                 if not self._dependencies_ready():
                     # The loop is alive, only paused: keep the stall watchdog quiet.
@@ -560,14 +637,14 @@ class JobWorker:
                     job = self.job_queue.get_pending_job()
                     self._last_poll_at = time.monotonic()
                     if job:
-                        self._current_job_id = job.job_id
-                        self._job_started_at = time.monotonic()
-                        try:
-                            self._process_job(job)
-                        finally:
-                            self._current_job_id = None
-                            self._job_started_at = None
+                        with self._active_lock:
+                            self._active_jobs[job.job_id] = time.monotonic()
                         jobs_processed += 1
+                        if pool is None:
+                            self._run_tracked(job)
+                        else:
+                            # Returns at once; the loop polls again for a free slot.
+                            pool.submit(self._run_on_thread, job)
                 except TRANSIENT_QUEUE_ERRORS as e:
                     # Queue backend unreachable (e.g. Redis/Valkey restarting):
                     # back off and keep polling rather than exiting the loop.
@@ -605,6 +682,13 @@ class JobWorker:
             logger.error(f"[JobWorker] Unexpected error: {e}", exc_info=True)
             raise
         finally:
+            if pool is not None:
+                # Let the jobs in flight finish (and keep heartbeating) before
+                # the liveness heartbeat is removed.
+                in_flight = self._active_count()
+                if in_flight:
+                    logger.info("[JobWorker] Waiting for %d job(s) in flight", in_flight)
+                pool.shutdown(wait=True)
             if liveness_monitor is not None:
                 liveness_monitor.stop()
             self._running = False

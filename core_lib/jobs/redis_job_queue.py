@@ -579,9 +579,12 @@ class RedisJobQueue(BaseJobQueue):
         if not self.client:
             return counts
 
-        active = {
-            w.get("current_job_id") for w in self.list_worker_heartbeats()
-        } - {None}
+        # A worker running several jobs at once lists them all in current_job_ids.
+        active: set = set()
+        for worker in self.list_worker_heartbeats():
+            active.add(worker.get("current_job_id"))
+            active.update(worker.get("current_job_ids") or [])
+        active.discard(None)
         now = datetime.now(timezone.utc)
 
         for job_id in list(self.client.smembers(self._processing_set_key)):

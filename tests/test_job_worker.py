@@ -401,3 +401,114 @@ def test_lost_jobs_are_reported_to_their_handler():
     worker.start(max_jobs=1)
 
     assert lost == [("lost-1", False, "Worker lost while processing")]
+
+
+# ---------------------------------------------------------------------------
+# Concurrency: several jobs in flight on one worker
+# ---------------------------------------------------------------------------
+
+
+class _BarrierHandler(JobHandler):
+    """Completes only once ``parties`` jobs are running at the same time."""
+
+    def __init__(self, parties):
+        import threading
+
+        self.barrier = threading.Barrier(parties, timeout=5)
+
+    def get_job_type(self):
+        return "slow-success-test"
+
+    def handle(self, job):
+        self.barrier.wait()  # BrokenBarrierError if the jobs ran one by one
+        return {"success": True}
+
+
+def test_concurrency_defaults_to_one_and_reads_env(monkeypatch):
+    monkeypatch.delenv("JOB_WORKER_CONCURRENCY", raising=False)
+    assert JobWorker(job_queue=_Queue()).concurrency == 1
+    monkeypatch.setenv("JOB_WORKER_CONCURRENCY", "6")
+    assert JobWorker(job_queue=_Queue()).concurrency == 6
+    assert JobWorker(job_queue=_Queue(), concurrency=0).concurrency == 1
+
+
+def test_concurrent_worker_runs_jobs_at_the_same_time():
+    queue = _FlakyQueue([_job("a"), _job("b"), _job("c")])
+    worker = _fast_worker(queue, concurrency=3)
+    worker.register_handler(_BarrierHandler(3))
+
+    worker.start(max_jobs=3)
+
+    assert sorted(job_id for job_id, _ in queue.completed) == ["a", "b", "c"]
+    assert queue.failed == []
+    assert worker.liveness()["current_job_ids"] == []
+
+
+def test_concurrent_worker_never_exceeds_its_slots():
+    import threading
+
+    lock = threading.Lock()
+    running = {"now": 0, "peak": 0}
+
+    class _CountingHandler(_SlowSuccessHandler):
+        def handle(self, job):
+            with lock:
+                running["now"] += 1
+                running["peak"] = max(running["peak"], running["now"])
+            try:
+                time.sleep(0.05)
+            finally:
+                with lock:
+                    running["now"] -= 1
+            return {"success": True}
+
+    queue = _FlakyQueue([_job(f"job-{i}") for i in range(6)])
+    worker = _fast_worker(queue, concurrency=2)
+    worker.register_handler(_CountingHandler())
+
+    worker.start(max_jobs=6)
+
+    assert len(queue.completed) == 6
+    assert running["peak"] == 2
+
+
+def test_concurrent_liveness_lists_every_job_in_flight():
+    seen = []
+    worker = None
+
+    class _ObservingHandler(_BarrierHandler):
+        def handle(self, job):
+            self.barrier.wait()  # both jobs are registered as in flight now
+            seen.append(worker.liveness())
+            return {"success": True}
+
+    queue = _FlakyQueue([_job("job-1"), _job("job-2")])
+    worker = _fast_worker(queue, concurrency=2)
+    worker.register_handler(_ObservingHandler(2))
+
+    worker.start(max_jobs=2)
+
+    first = seen[0]
+    assert set(first["current_job_ids"]) == {"job-1", "job-2"}
+    assert first["current_job_id"] in {"job-1", "job-2"}
+    assert first["concurrency"] == 2
+    assert worker.liveness()["current_job_id"] is None
+
+
+def test_concurrent_worker_reraises_unexpected_job_thread_errors():
+    import pytest
+
+    class _BrokenQueue(_FlakyQueue):
+        # Raised while recording the outcome, outside the handler's own error handling.
+        def requeue_job(self, job_id, metadata=None, error=None):
+            raise ValueError("corrupt job record")
+
+    job = _job()
+    job.job_type = "transient-error-test"
+    queue = _BrokenQueue([job])
+    worker = _fast_worker(queue, concurrency=2, retry_delay=0)
+    worker.register_handler(_TransientErrorHandler())
+
+    with pytest.raises(ValueError):
+        worker.start()
+    assert worker.is_running() is False

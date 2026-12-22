@@ -339,6 +339,23 @@ def test_job_claimed_by_live_worker_is_left_alone():
     assert _status(queue, "running") == "processing"
 
 
+def test_every_job_of_a_concurrent_live_worker_is_left_alone():
+    queue = _queue()
+    for job_id in ("job-a", "job-b", "job-c"):
+        _processing_job(queue, job_id, idle_seconds=900)
+    _heartbeat(
+        queue,
+        {"last_poll_age": 5.0, "current_job_id": "job-a", "current_job_ids": ["job-a", "job-b"]},
+    )[0].tick()
+
+    counts = queue.recover_stale_processing_jobs(stale_after=600, max_retries=3)
+
+    assert counts == {"requeued": 1, "failed": 0}
+    assert _status(queue, "job-a") == "processing"
+    assert _status(queue, "job-b") == "processing"
+    assert _status(queue, "job-c") == "pending"
+
+
 def test_dangling_processing_entry_without_job_record_is_dropped():
     queue = _queue()
     queue.client.sadd(f"{PREFIX}set:processing", "expired")
