@@ -31,6 +31,7 @@ import json
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Type, Union
 
 from pydantic import BaseModel, Field, ConfigDict
+from pydantic_core import to_json
 
 try:
     from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -345,7 +346,7 @@ class CoreLibChatModel(BaseChatModel):
             if isinstance(content, BaseModel):
                 content = content.model_dump_json()
             elif isinstance(content, dict):
-                content = json.dumps(content)
+                content = to_json(content).decode("utf-8")
         elif content is None:
             content = ""
         elif not isinstance(content, str):
