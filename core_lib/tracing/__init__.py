@@ -12,6 +12,7 @@ from .logging_context import (
     install_logging_context_filter,
     parse_from,
     build_from_metadata,
+    request_task_name,
 )
 from .observability_models import FromMetadata, FromMetadataSchema, FROM_FIELD_DESCRIPTION, INTELLIGENCE_LEVEL_DESCRIPTION
 from .service_usage import (
@@ -62,6 +63,7 @@ __all__ = [
     "install_logging_context_filter",
     "parse_from",
     "build_from_metadata",
+    "request_task_name",
     "FROM_FIELD_DESCRIPTION",
     "INTELLIGENCE_LEVEL_DESCRIPTION",
     "FromMetadata",

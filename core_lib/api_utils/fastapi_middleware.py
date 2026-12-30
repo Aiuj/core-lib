@@ -5,7 +5,7 @@ from typing import Any, Optional, Callable
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from ..tracing.logging_context import LoggingContext, generate_process_id
+from ..tracing.logging_context import LoggingContext, generate_process_id, request_task_name
 from .. import parse_from
 
 _logger = logging.getLogger(__name__)
@@ -94,6 +94,7 @@ class FromContextMiddleware(BaseHTTPMiddleware):
         else:
             process_id = generate_process_id()
         from_dict["process_id"] = process_id
+        from_dict["task_name"] = request_task_name(request.method, request.url.path)
 
         # Extract intelligence_level from query params if present
         intelligence_level_raw = request.query_params.get("intelligence_level")
@@ -189,6 +190,7 @@ async def inject_from_logging_context(
     else:
         process_id = generate_process_id()
     from_dict["process_id"] = process_id
+    from_dict["task_name"] = request_task_name(request.method, request.url.path)
 
     # Extract intelligence_level from query params if present
     intelligence_level_raw = request.query_params.get("intelligence_level")

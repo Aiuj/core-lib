@@ -30,6 +30,9 @@ ACTION_RFX_ANALYZED = "rfx.analyzed"
 # logging rather than renamed, so this taxonomy registers it without
 # breaking any existing consumer of that string.
 ACTION_QUESTION_ANSWERED = "answer.strategy"
+ACTION_BUSINESS_ANALYZED = "business.analyzed"
+ACTION_BUSINESS_CONTACTS_SEARCHED = "business.contacts_searched"
+ACTION_DIRECTORY_RUN_COMPLETED = "directory.run_completed"
 
 # Request-side actions (emitted by saas-admin at task origin)
 ACTION_DOCUMENT_INGESTION_REQUESTED = "document.ingestion_requested"
@@ -46,6 +49,9 @@ ACTION_RFX_DOCUMENT_GENERATION_FAILED = "rfx.document_generation_failed"
 # saas-admin), this identifies every concrete downstream API call, including
 # per-worksheet calls made by agent-rfx.
 ACTION_RFX_QUESTIONNAIRE_API_REQUESTED = "rfx.questionnaire_api_requested"
+ACTION_BUSINESS_ANALYSIS_REQUESTED = "business.analysis_requested"
+ACTION_BUSINESS_CONTACT_SEARCH_REQUESTED = "business.contact_search_requested"
+ACTION_DIRECTORY_RUN_REQUESTED = "directory.run_requested"
 
 __all__ = [
     "ACTION_DOCUMENT_INGESTED",
@@ -65,4 +71,10 @@ __all__ = [
     "ACTION_RFX_DOCUMENT_GENERATION_REQUESTED",
     "ACTION_RFX_DOCUMENT_GENERATION_FAILED",
     "ACTION_RFX_QUESTIONNAIRE_API_REQUESTED",
+    "ACTION_BUSINESS_ANALYZED",
+    "ACTION_BUSINESS_CONTACTS_SEARCHED",
+    "ACTION_DIRECTORY_RUN_COMPLETED",
+    "ACTION_BUSINESS_ANALYSIS_REQUESTED",
+    "ACTION_BUSINESS_CONTACT_SEARCH_REQUESTED",
+    "ACTION_DIRECTORY_RUN_REQUESTED",
 ]

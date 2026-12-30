@@ -30,6 +30,7 @@ to all log records emitted within the context block.
 
 import json
 import logging
+import re
 import threading
 import uuid
 from typing import Dict, Any, Optional, Union
@@ -37,6 +38,22 @@ from contextvars import ContextVar
 
 # Thread-safe context storage using contextvars (works with asyncio)
 _logging_context: ContextVar[Dict[str, Any]] = ContextVar('logging_context', default={})
+
+# Names of the step running here. They never travel to another service, which
+# names its own step (the request it handles, the job it runs).
+_LOCAL_STEP_KEYS = ("task_name", "celery_task_name", "celery_task_id")
+
+# Path segments that identify a record: UUIDs, long hex ids and numbers.
+_ID_SEGMENT_RE = re.compile(r"^(?:\d+|[\w-]*[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f-]{8,}[\w-]*)$", re.IGNORECASE)
+
+
+def request_task_name(method: str, path: str) -> str:
+    """Name the sub-task that handles an HTTP request, e.g. ``GET /v1/jobs/{id}``.
+
+    Record ids are collapsed, so repeated calls (such as status polls) share one name.
+    """
+    segments = ("{id}" if _ID_SEGMENT_RE.match(part) else part for part in path.split("/"))
+    return f"{method} {'/'.join(segments)}"
 
 
 def build_from_metadata(
@@ -77,6 +94,9 @@ def build_from_metadata(
                 pass
         elif isinstance(from_, dict):
             from_data.update(from_)
+
+    for key in _LOCAL_STEP_KEYS:
+        from_data.pop(key, None)
 
     # 3. Append app_name to the call chain
     existing_app_name = from_data.get("app_name", "")
@@ -229,6 +249,13 @@ class LoggingContextFilter(logging.Filter):
 
             if context.get('job_id'):
                 record.extra_attrs['job.id'] = context['job_id']
+
+            # The sub-task inside the process: an HTTP request, a queued job,
+            # a Celery task or a named step. Set automatically at those
+            # boundaries; ``LoggingContext({"task_name": ...})`` refines it.
+            task_name = context.get('task_name') or context.get('celery_task_name')
+            if task_name:
+                record.extra_attrs['task.name'] = task_name
 
             # RFx project work is asynchronous.  Preserve its durable business
             # identifiers so a user-action event, the worker logs, and each
@@ -397,4 +424,5 @@ __all__ = [
     'clear_logging_context',
     'install_logging_context_filter',
     'parse_from',
+    'request_task_name',
 ]

@@ -411,6 +411,7 @@ class JobWorker:
             from_dict["user_id"] = str(job.user_id or raw_input.get("user_id"))
         # Always this job, even when the submitter's context carried its own.
         from_dict["job_id"] = str(job_id)
+        from_dict["task_name"] = f"job {job_type}"
 
         with LoggingContext(from_dict):
             # Check if handler exists
