@@ -409,6 +409,8 @@ class JobWorker:
             from_dict["company_id"] = str(job.company_id or raw_input.get("company_id"))
         if "user_id" not in from_dict and (job.user_id or raw_input.get("user_id")):
             from_dict["user_id"] = str(job.user_id or raw_input.get("user_id"))
+        # Always this job, even when the submitter's context carried its own.
+        from_dict["job_id"] = str(job_id)
 
         with LoggingContext(from_dict):
             # Check if handler exists

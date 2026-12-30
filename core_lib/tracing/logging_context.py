@@ -222,6 +222,14 @@ class LoggingContextFilter(logging.Filter):
             if 'intelligence_level' in context and context['intelligence_level'] is not None:
                 record.extra_attrs['intelligence.level'] = context['intelligence_level']
 
+            # The business record being worked on, and the queued job doing
+            # it: one search on either follows the work across services.
+            if context.get('entity_uid'):
+                record.extra_attrs['entity.uid'] = context['entity_uid']
+
+            if context.get('job_id'):
+                record.extra_attrs['job.id'] = context['job_id']
+
             # RFx project work is asynchronous.  Preserve its durable business
             # identifiers so a user-action event, the worker logs, and each
             # provider call can be inspected as one trace in the dashboard.

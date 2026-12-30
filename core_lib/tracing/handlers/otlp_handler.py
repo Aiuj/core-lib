@@ -24,11 +24,31 @@ from logging.handlers import QueueHandler, QueueListener
 from queue import Queue
 import sys
 import threading
+import traceback
 import atexit
 import os
 
 # Check for debug mode at module load
 _OTLP_DEBUG = os.environ.get("OTLP_DEBUG", "").lower() in ("true", "1", "yes")
+
+# Keeps one runaway traceback from dominating an export batch.
+_MAX_STACKTRACE_CHARS = 32_000
+
+
+def _exception_attributes(record: logging.LogRecord) -> list:
+    """OpenTelemetry ``exception.*`` / ``code.stacktrace`` attributes of a record."""
+    values = {}
+    if isinstance(record.exc_info, tuple) and record.exc_info[0] is not None:
+        exc_type, exc, tb = record.exc_info
+        values["exception.type"] = exc_type.__name__
+        values["exception.message"] = str(exc)
+        # Keep the tail: the raising frame is at the end.
+        values["exception.stacktrace"] = "".join(
+            traceback.format_exception(exc_type, exc, tb)
+        )[-_MAX_STACKTRACE_CHARS:]
+    if isinstance(record.stack_info, str):
+        values["code.stacktrace"] = record.stack_info[-_MAX_STACKTRACE_CHARS:]
+    return [{"key": k, "value": {"stringValue": v}} for k, v in values.items()]
 
 
 class OTLPHandler(logging.Handler):
@@ -163,6 +183,7 @@ class OTLPHandler(logging.Handler):
                     attr_value = {"boolValue": value}
                 otlp_record["attributes"].append({"key": key, "value": attr_value})
         
+        otlp_record["attributes"].extend(_exception_attributes(record))
         return otlp_record
     
     def _build_payload(self, records: list) -> Dict[str, Any]:
@@ -382,6 +403,7 @@ class _OTLPWorkerHandler(logging.Handler):
                     attr_value = {"stringValue": str(value)}
                 otlp_record["attributes"].append({"key": key, "value": attr_value})
         
+        otlp_record["attributes"].extend(_exception_attributes(record))
         return otlp_record
     
     def _schedule_flush_timer(self) -> None:
