@@ -10,12 +10,16 @@ from .schemas import TopicProfile
 
 logger = get_module_logger()
 
+# No concrete product or module as an example here: a small model copies it into the profile of
+# every worksheet, and the topic filter then takes the vendor's own documents for a competitor's.
 _SYSTEM_PROMPT = """You classify the semantic scope of one RFx questionnaire worksheet.
 Return a structured topic profile. Focus on the product modules, business processes, capabilities,
 and kinds of questions represented across the complete worksheet. Use open-vocabulary, precise topic
-names. Distinguish nearby modules such as purchase requisitions, supplier management, and e-invoicing.
-If the questionnaire explicitly names a product or module (for example, CloudSync Enterprise),
+names, and keep nearby modules apart. product_areas holds only products, modules and business processes
+that the questions themselves are about: if the questionnaire explicitly names a product or module,
 product_areas MUST include that exact name; generic categories may be added but must not replace it.
+Never add a product name that is not written in the questionnaire. Leave product_areas empty when the
+questions are about no product or module.
 The description must explain what evidence would be relevant for answering this worksheet. Do not infer
 that a feature is in scope merely because it is common in the wider product. Write the description and
 terms in the worksheet language. document_category is the broad document type and should normally be
