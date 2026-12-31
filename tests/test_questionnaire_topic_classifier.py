@@ -143,3 +143,15 @@ def test_classifier_re_normalizes_product_areas_after_merging_explicit_names():
     assert result.product_areas[0] == "CloudSync Enterprise"
     assert len(result.product_areas) == 20
     assert len({value.casefold() for value in result.product_areas}) == len(result.product_areas)
+
+
+def test_the_prompt_gives_no_product_or_module_that_a_model_could_copy():
+    """A 9B model put "CloudSync Enterprise" and "e-Invoicing", then the examples of the
+    prompt, in the profile of worksheets that name neither."""
+    from core_lib.classification.questionnaire_classifier import _SYSTEM_PROMPT
+
+    prompt = _SYSTEM_PROMPT.casefold()
+    assert "for example" not in prompt
+    for copied in ("cloudsync", "requisition", "supplier management", "invoicing"):
+        assert copied not in prompt
+    assert QuestionnaireTopicClassifier.extract_explicit_product_names([_SYSTEM_PROMPT]) == []
