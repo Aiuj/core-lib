@@ -48,6 +48,7 @@ Each LLM event emitted by `log_llm_usage`/providers includes these standard attr
 - `gen_ai.system`: provider identifier (aligns with OTel semantic conventions)
 - `gen_ai.host`: base URL/endpoint (when available)
 - Tokens: `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `tokens.total` (computed when possible)
+- Prompt cache: `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`. Both are part of the input tokens, and are absent when the provider does not report them (vLLM needs `--enable-prompt-tokens-details`). The cost does not include the cache discount
 - Performance: `gen_ai.response.latency_ms`, `tokens_per_second` (when total tokens and latency are known)
 - Cost: `gen_ai.usage.cost`
 - Feature flags: `features.structured_output`, `features.tools`, `features.search_grounding`
