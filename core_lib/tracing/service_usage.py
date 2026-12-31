@@ -263,6 +263,8 @@ def log_llm_usage(
     intelligence_level: Optional[int] = None,
     metadata: Optional[Dict[str, Any]] = None,
     error: Optional[str] = None,
+    cached_tokens: Optional[int] = None,
+    cache_write_tokens: Optional[int] = None,
 ) -> str:
     """Log LLM usage to OpenTelemetry/OpenSearch.
     
@@ -299,6 +301,11 @@ def log_llm_usage(
         metadata: Additional context (user_id, session_id, etc.) - automatically
                  included from LoggingContext if set
         error: Error message if the request failed
+        cached_tokens: Input tokens read from the provider's prompt cache, a part
+                       of input_tokens. None when the provider does not report it.
+                       The cost logged here is the list price: it does not
+                       include the cache discount.
+        cache_write_tokens: Input tokens written to the prompt cache, when reported
 
     Returns:
         A generated call_id (UUID4 string) identifying this usage event, so
@@ -375,6 +382,12 @@ def log_llm_usage(
     if output_tokens is not None:
         event["gen_ai.usage.output_tokens"] = output_tokens
         event["tokens.output"] = output_tokens
+
+    # OTel semantic convention names. Absent when the provider reports nothing.
+    if cached_tokens is not None:
+        event["gen_ai.usage.cache_read.input_tokens"] = cached_tokens
+    if cache_write_tokens is not None:
+        event["gen_ai.usage.cache_creation.input_tokens"] = cache_write_tokens
 
     if input_tokens is not None or output_tokens is not None:
         total_tokens = (input_tokens or 0) + (output_tokens or 0)

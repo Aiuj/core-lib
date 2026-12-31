@@ -25,6 +25,7 @@ from ..llm_config import LLMConfig
 from dataclasses import dataclass
 from typing import Optional, Dict, Any
 from core_lib import get_module_logger
+from core_lib.llm.cache_usage import cache_token_counts
 from core_lib.tracing.tracing import add_trace_metadata
 from core_lib.tracing.service_usage import log_llm_usage
 from core_lib.tracing.payload_capture import capture_llm_payload
@@ -1307,6 +1308,7 @@ class GoogleGenAIProvider(BaseProvider):
                     "completion_tokens": output_tokens,
                     "thinking_tokens": thought_tokens,
                     "total_tokens": total_tokens,
+                    **cache_token_counts(usage_metadata),
                 }
                 
                 # Add trace metadata for observability (Langfuse - no-op when LANGFUSE_TRACING_ENABLED=false)
@@ -1343,6 +1345,7 @@ class GoogleGenAIProvider(BaseProvider):
                     thinking_enabled=thinking_meta.get("enabled"),
                     thinking_level=thinking_meta.get("level"),
                     response_format=response_format,
+                    cached_tokens=usage.get("cached_tokens"),
                     host=(
                         f"https://{self._location}-aiplatform.googleapis.com"
                         if self._is_vertex and self._location

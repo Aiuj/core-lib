@@ -49,6 +49,7 @@ from .base import BaseProvider
 from ..llm_config import LLMConfig
 from core_lib import get_module_logger
 from core_lib.llm.provider_health import classify_error
+from core_lib.llm.cache_usage import cache_token_counts
 from core_lib.tracing.tracing import add_trace_metadata
 from core_lib.tracing.service_usage import log_llm_usage
 from core_lib.tracing.payload_capture import capture_llm_payload
@@ -321,6 +322,7 @@ class OpenAIResponsesProvider(BaseProvider):
             "prompt_tokens": input_tokens,
             "completion_tokens": output_tokens,
             "total_tokens": total_tokens,
+            **cache_token_counts(usage_obj),
         }
 
     # ------------------------------------------------------------------
@@ -463,6 +465,8 @@ class OpenAIResponsesProvider(BaseProvider):
                         "gen_ai.request.model": cfg.model,
                         "gen_ai.usage.input_tokens": input_tokens,
                         "gen_ai.usage.output_tokens": output_tokens,
+                        "gen_ai.usage.cache_read.input_tokens": usage.get("cached_tokens"),
+                        "gen_ai.usage.cache_creation.input_tokens": usage.get("cache_write_tokens"),
                         "tokens.total": total_tokens,
                         "gen_ai.response.latency_ms": latency_ms,
                         "latency_ms": latency_ms,
@@ -488,6 +492,8 @@ class OpenAIResponsesProvider(BaseProvider):
                     thinking_level=cfg.reasoning_effort if (use_thinking and not cfg.is_alibaba) else None,
                     response_format="structured" if structured_output is not None else "text",
                     host=cfg.base_url or "https://api.openai.com",
+                    cached_tokens=usage.get("cached_tokens"),
+                    cache_write_tokens=usage.get("cache_write_tokens"),
                 )
                 capture_llm_payload(
                     call_id=call_id,
