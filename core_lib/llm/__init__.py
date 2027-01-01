@@ -37,6 +37,7 @@ from .factory import (
     create_mistral_client,
 )
 from .providers.openai_responses_provider import OpenAIResponsesConfig
+from .prompt_cache import current_prompt_cache_key, prompt_cache_key
 from .provider_registry import ProviderConfig, ProviderRegistry, substitute_env_vars
 from .decision_client import Choice, Noul, Score, DecisionClient, DecisionError, create_decision_client
 from .provider_health import (

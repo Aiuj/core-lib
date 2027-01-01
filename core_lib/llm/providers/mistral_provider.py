@@ -22,7 +22,7 @@ Docs: https://docs.mistral.ai/api
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from .openai_provider import OpenAIConfig, OpenAIProvider
 
@@ -97,6 +97,9 @@ class MistralProvider(OpenAIProvider):
     @property
     def _provider_tracing_name(self) -> str:
         return "mistral"
+
+    def _prompt_cache_fields(self) -> Tuple[str, ...]:
+        return ("prompt_cache_key",)
 
     def _is_magistral_model(self) -> bool:
         """Return True when the configured model is a magistral reasoning model."""
