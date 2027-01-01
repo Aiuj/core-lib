@@ -241,6 +241,29 @@ response = client.chat(messages)
 print(response["content"])
 ```
 
+### Prompt Cache Key
+
+A provider reuses the start of a prompt only where it read it before. For calls that share the
+start of their prompt, give them one key: it raises the chance of a cache hit.
+
+```python
+import uuid
+from core_lib.llm import prompt_cache_key
+
+with prompt_cache_key(uuid.uuid4().hex):
+    ...  # every chat() in the block, also in asyncio tasks and asyncio.to_thread
+```
+
+| Provider | Sent as |
+|---|---|
+| Mistral, OpenAI (Chat Completions) | `prompt_cache_key` |
+| OpenRouter | `session_id` (same provider for all the calls) and `prompt_cache_key` |
+| Others, local servers included | Not sent |
+
+The key goes to the provider: use a random or internal id of at most 64 characters, never customer
+data. Put what changes from one call to the next at the end of the prompt, or nothing is reused.
+Cached tokens are in the usage (`cached_tokens`) when the provider reports them.
+
 ### Google Search Grounding (Gemini)
 
 ```python

@@ -31,6 +31,7 @@ from core_lib import get_module_logger
 from core_lib.api_utils.wake_on_lan import WakeOnLanStrategy
 from core_lib.llm.provider_health import classify_error
 from core_lib.llm.cache_usage import cache_token_counts
+from core_lib.llm.prompt_cache import current_prompt_cache_key
 from core_lib.tracing.tracing import add_trace_metadata
 from core_lib.tracing.service_usage import log_llm_usage
 from core_lib.tracing.payload_capture import capture_llm_payload
@@ -337,6 +338,27 @@ class OpenAIProvider(BaseProvider):
             return True
         return status_code == 405 and "response_format" in error_str
 
+    def _prompt_cache_fields(self) -> Tuple[str, ...]:
+        """Request fields that take the prompt cache key. Override in subclasses.
+
+        None where no such field is known: an endpoint may refuse a request
+        with a field it does not expect.
+        """
+        if self.config.is_openrouter:
+            # The first keeps the calls on one provider, the second is for that
+            # provider's own cache.
+            return ("session_id", "prompt_cache_key")
+        base_url = (self.config.base_url or "").lower()
+        is_openai = not self.config.azure_endpoint and (not base_url or "api.openai.com" in base_url)
+        return ("prompt_cache_key",) if is_openai else ()
+
+    def _apply_prompt_cache_key(self, create_kwargs: Dict[str, Any]) -> None:
+        key, fields = current_prompt_cache_key(), self._prompt_cache_fields()
+        if key and fields:
+            create_kwargs["extra_body"] = {
+                **(create_kwargs.get("extra_body") or {}), **dict.fromkeys(fields, key)
+            }
+
     def _build_tool_param(self, tools: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:
         if not tools:
             return None
@@ -615,6 +637,8 @@ class OpenAIProvider(BaseProvider):
             }:
                 level = str((self.config.thinking_config or {}).get("level") or "low").lower()
                 create_kwargs["reasoning_effort"] = level if use_thinking and level in {"low", "high", "max"} else "low"
+
+            self._apply_prompt_cache_key(create_kwargs)
 
             # Call API — with optional Wake-on-LAN support for local endpoints
             base_url_for_wol = self.config.base_url or self.config.azure_endpoint or ""
